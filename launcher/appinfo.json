@@ -1,0 +1,13 @@
+{
+    "id": "org.webosbrew.deltarune",
+    "version": "1.0.0",
+    "vendor": "gmrunner",
+    "title": "Deltarune (webOS)",
+    "type": "native",
+    "main": "run.sh",
+    "icon": "icon.png",
+    "resolution": "1920x1080",
+    "handlesRelaunch": false,
+    "allowWidget": false,
+    "appDescription": "GameMaker data.win runner for LG webOS 3.9 TVs (bring your own game files)"
+}

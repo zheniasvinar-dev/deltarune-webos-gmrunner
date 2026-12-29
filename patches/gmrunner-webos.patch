@@ -1,0 +1,118 @@
+diff --git a/src/platform/sdl/Main.cpp b/src/platform/sdl/Main.cpp
+index 40ad997..e4dde2f 100644
+--- a/src/platform/sdl/Main.cpp
++++ b/src/platform/sdl/Main.cpp
+@@ -14,6 +14,10 @@
+ #include <strings.h>
+ #ifndef _WIN32
+ #include <unistd.h>
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <sys/socket.h>
+ #endif
+ 
+ #include "data/DataWin.h"
+@@ -181,6 +185,77 @@ std::string openWindow(SdlPlatform& platform, const DataWin& dw, const RunOption
+ constexpr int kClosed = -1;  // the picker was closed without a game
+ 
+ // One game, from choosing it to its end. Returns the exit code, or kClosed.
++static int evdevToSdlKey(unsigned short c) {
++    switch (c) {
++        case 1: return SDLK_ESCAPE;
++        case 2: return SDLK_1; case 3: return SDLK_2; case 4: return SDLK_3; case 5: return SDLK_4;
++        case 6: return SDLK_5; case 7: return SDLK_6; case 8: return SDLK_7; case 9: return SDLK_8;
++        case 10: return SDLK_9; case 11: return SDLK_0;
++        case 14: return SDLK_BACKSPACE; case 15: return SDLK_TAB;
++        case 16: return SDLK_q; case 17: return SDLK_w; case 18: return SDLK_e; case 19: return SDLK_r;
++        case 20: return SDLK_t; case 21: return SDLK_y; case 22: return SDLK_u; case 23: return SDLK_i;
++        case 24: return SDLK_o; case 25: return SDLK_p;
++        case 28: return SDLK_RETURN; case 29: return SDLK_LCTRL;
++        case 30: return SDLK_a; case 31: return SDLK_s; case 32: return SDLK_d; case 33: return SDLK_f;
++        case 34: return SDLK_g; case 35: return SDLK_h; case 36: return SDLK_j; case 37: return SDLK_k;
++        case 38: return SDLK_l;
++        case 42: return SDLK_LSHIFT;
++        case 44: return SDLK_z; case 45: return SDLK_x; case 46: return SDLK_c; case 47: return SDLK_v;
++        case 48: return SDLK_b; case 49: return SDLK_n; case 50: return SDLK_m;
++        case 54: return SDLK_RSHIFT; case 56: return SDLK_LALT; case 57: return SDLK_SPACE;
++        case 59: return SDLK_F1; case 60: return SDLK_F2; case 61: return SDLK_F3; case 62: return SDLK_F4;
++        case 63: return SDLK_F5; case 64: return SDLK_F6; case 65: return SDLK_F7; case 66: return SDLK_F8;
++        case 67: return SDLK_F9; case 68: return SDLK_F10; case 87: return SDLK_F11; case 88: return SDLK_F12;
++        case 96: return SDLK_KP_ENTER; case 97: return SDLK_RCTRL; case 100: return SDLK_RALT;
++        case 102: return SDLK_HOME; case 103: return SDLK_UP; case 104: return SDLK_PAGEUP;
++        case 105: return SDLK_LEFT; case 106: return SDLK_RIGHT;
++        case 107: return SDLK_END; case 108: return SDLK_DOWN; case 109: return SDLK_PAGEDOWN;
++        case 110: return SDLK_INSERT; case 111: return SDLK_DELETE;
++        default: return 0;
++    }
++}
++
++static int openUdpKbd(void) {
++#ifndef _WIN32
++    int fd = socket(AF_INET, SOCK_DGRAM, 0);
++    if (fd < 0) return -1;
++    int reuse = 1;
++    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
++    struct sockaddr_in addr{};
++    addr.sin_family = AF_INET;
++    addr.sin_addr.s_addr = htonl(INADDR_ANY);
++    addr.sin_port = htons(5555);
++    if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
++        close(fd);
++        return -1;
++    }
++    int flags = fcntl(fd, F_GETFL, 0);
++    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
++    fprintf(stderr, "[input] UDP remote keyboard listening on :5555\n");
++    return fd;
++#else
++    return -1;
++#endif
++}
++
++static void pollUdpKbd(int fd, gm::host::HostInput& input, gm::Runner& rt, gm::host::SdlPlatform& platform,
++                       const gm::host::RunOptions& opt, bool& quit) {
++#ifndef _WIN32
++    if (fd < 0) return;
++    unsigned short pkt[2];
++    while (recv(fd, pkt, sizeof(pkt), 0) == 4) {
++        int sym = evdevToSdlKey(pkt[0]);
++        if (!sym) continue;
++        if (pkt[1] == 2) continue;
++        SDL_Event se{};
++        se.type = pkt[1] ? SDL_KEYDOWN : SDL_KEYUP;
++        se.key.state = pkt[1] ? SDL_PRESSED : SDL_RELEASED;
++        se.key.keysym.sym = sym;
++        input.handleEvent(se, rt, platform, opt, quit);
++    }
++#endif
++}
++
+ int runOnce(int argc, char** argv) {
+     const auto mainStart = std::chrono::steady_clock::now();
+     const TargetInfo& tgt = target();
+@@ -268,6 +343,8 @@ int runOnce(int argc, char** argv) {
+     // Keep Ctrl+C / kill working even if game code is stuck in a loop (SDL would turn the signal
+     // into a quit event that a stuck loop never reads).
+     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
++    SDL_SetHint("SDL_HINT_WEBOS_REGISTER_APP", "0");
+     if (SDL_Init(flags) != 0) {
+         targetShowError(std::string("SDL_Init failed: ") + SDL_GetError());
+         targetFinish(0, true);
+@@ -394,6 +471,7 @@ int runOnce(int argc, char** argv) {
+ 
+     fprintf(stderr, "[load] ready to run after %.2fs\n",
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - mainStart).count());
++    int udpKbdFd = openUdpKbd();
+     bool quit = false;
+     while (!quit) {
+         if (!targetFrame()) break;
+@@ -434,6 +512,7 @@ int runOnce(int argc, char** argv) {
+         }
+         if (input.menu.exitRequested) break;
+         while (SDL_PollEvent(&e)) input.handleEvent(e, *rt, platform, opt, quit);
++        pollUdpKbd(udpKbdFd, input, *rt, platform, opt, quit);
+         targetPollInput(*rt, input.buttons, opt, quit);
+         if (input.menu.open || input.menu.exitRequested) continue;
+         input.update(*rt, platform, opt);

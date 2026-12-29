@@ -1,0 +1,10 @@
+*.win
+*.ogg
+*.mp4
+*.dat
+*.zip
+*.tar
+*.ipk
+saves/
+filech*
+dr.ini
