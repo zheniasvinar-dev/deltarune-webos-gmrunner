@@ -1,6 +1,8 @@
 # Deltarune (via `gmrunner`) on LG webOS 3.9 TV — Port & Research Notes
 
 > **No copyrighted game files are included.** You must supply your own `data.win` and game assets.
+>
+> **Bottom-line verdict:** Even though `gmrunner`, PulseAudio audio, saves, UDP keyboard, and **FFmpeg 7.1.1 video cutscenes** all work, the LG `43UJ635V` (`860 MiB` RAM) **cannot keep up with heavier chapters (Ch3/Ch5)** — in practice, gameplay and heavy scenes still turn into a **slideshow / stutter** and trigger **watchdog reboots** despite a 1 GB USB swapfile and texture budget tuning. Only Chapter 1 is light enough to run comfortably.
 
 Experimental native port of [KliffDesaix/gmrunner](https://github.com/KliffDesaix/gmrunner) (open-source C++ GameMaker `data.win` runner) cross-compiled for **LG webOS 3.9** Smart TVs (`armv7l`, soft-float ABI, `glibc 2.19`, `SDL 2.0.4`, OpenGL ES 2).
 
@@ -40,6 +42,11 @@ Also includes a standalone static `armv7l` musl build of `fastfetch` (`v2.40.4`)
   export PULSE_SINK=pcm_output
   ```
 - **Persistent saves (FIXED)**: Passed `--save-dir "$DIR/saves"` and `XDG_DATA_HOME="$DIR/saves"` inside the app sandbox (`ext4`, `chmod 777`). Verified writing `true_config.ini`, `dr.ini`, `filech5_0`, `filech5_9`.
+- **Deltarune Chapter 3 (Partial, FFmpeg video verified)**:
+  - `data.win` (120.4 MB, 33 texture pages, **21/21 shaders compiled**) + 106 referenced `mus/*.ogg` files (~222 MB tar).
+  - **Video playback (FIXED)**: Cross-compiled minimal static **FFmpeg 7.1.1** (`mov`/`matroska`/`ogg`, `h264`/`vp8`/`vp9`, `aac`/`mp3`/`vorbis`/`opus`) and linked it into `bin/gmrunner-ffmpeg` (7.9 MB).
+  - Verified playing `vid/tennaIntroF1_compressed_28.mp4` (`640x480, 40.9 s, with sound`) in `room_dw_couch_video`.
+  - Still suffers from slideshow/stutter and occasional TV freezes/reboots under real-time gameplay on 860 MiB RAM.
 - **Deltarune Chapter 5 (Partial)**:
   - `data.win` (157.8 MB, 252 rooms, 1735 objects, 7326 scripts, 8538 sprites, 765 sounds, **66/66 shaders compiled**).
   - Stored on a 30 GB USB flash drive formatted as `ext4` and bind-mounted into the app jail.
@@ -83,8 +90,11 @@ Also includes a standalone static `armv7l` musl build of `fastfetch` (`v2.40.4`)
    - *Cause:* webOS Wayland compositor did not deliver hot-plugged `uinput` keyboard events to the running SDL2 app.
    - *Fix:* Added non-blocking UDP `:5555` key receiver directly into `gmrunner` (`patches/gmrunner-webos.patch`) + PC forwarder `src/kbd_udp.c`.
 
-9. **Video cutscenes (`room_dw_garden_video` / `ch5_intro_en.mp4`) show black screen**
-   - *Cause:* Cross-compiled `gmrunner` without FFmpeg (`Video playback: disabled`).
+9. **Video cutscenes (`room_dw_garden_video` / `room_dw_couch_video`) originally showed black screen**
+   - *Cause:* Initial `gmrunner` build had FFmpeg disabled.
+   - *Fix:* Built minimal static **FFmpeg 7.1.1** (`--disable-asm --enable-neon --disable-everything ...`) for `arm-webos-linux-gnueabi` and linked into `bin/gmrunner-ffmpeg`.
+   - *FFmpeg 7.1.1 quirk:* Linking `h264` without `hevc`/`av1` failed with `undefined reference to ff_aom_uninit_film_grain_params` — solved with a 1-line stub in `src/runtime/Video.cpp` (included in `patches/gmrunner-webos.patch`).
+   - *Note:* `swscaler` prints `No accelerated colorspace conversion found from yuv420p to rgba` (software conversion adds CPU overhead on Cortex-A9/rtd289x).
 
 10. **Chapter 5 RAM limit / slideshow / watchdog reboots on 860 MiB TV**
     - *Cause:* Chapter 5 (`158 MB` `data.win`, 75 texture pages, 66 shaders) exceeds the TV's physical free RAM (`~200–240 MiB` free for apps).
@@ -98,7 +108,8 @@ Also includes a standalone static `armv7l` musl build of `fastfetch` (`v2.40.4`)
 
 ```text
 bin/
-  gmrunner               # ARMv7 softfp webOS binary (SDL 2.0.4, GLES2, UDP :5555)
+  gmrunner               # ARMv7 softfp webOS binary (no FFmpeg, 4.2 MB)
+  gmrunner-ffmpeg        # ARMv7 softfp webOS binary (+ static FFmpeg 7.1.1, 7.9 MB)
   libwebos_shim.so       # LD_PRELOAD shim for registerScreenSaverRequest
   kbd_udp                # x86_64 Linux PC evdev -> UDP :5555 forwarder
   uinput_kbd             # ARMv7 TV uinput virtual keyboard (earlier experiment)

@@ -116,3 +116,15 @@ index 40ad997..e4dde2f 100644
          targetPollInput(*rt, input.buttons, opt, quit);
          if (input.menu.open || input.menu.exitRequested) continue;
          input.update(*rt, platform, opt);
+diff --git a/src/runtime/Video.cpp b/src/runtime/Video.cpp
+index dee00f3..db69ff5 100644
+--- a/src/runtime/Video.cpp
++++ b/src/runtime/Video.cpp
+@@ -9,6 +9,7 @@ extern "C" {
+ #include <libswresample/swresample.h>
+ #include <libswscale/swscale.h>
+ }
++extern "C" void ff_aom_uninit_film_grain_params(void*) {}
+ #endif
+ 
+ namespace gm {
